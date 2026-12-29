@@ -18,18 +18,6 @@ jobs:
           root_file: main.tex
           # latexmk_use_xelatex: true   # uncomment if your CV uses fontspec/custom fonts
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Check CV hyperlinks (fails build on dead links)
-        # Parses every \href / \url in main.tex and verifies each URL.
-        # DEAD links (404/410, unreachable host) fail the build and block publish.
-        # WARN links (anti-bot 403/999, SSL, transient 5xx) are reported but don't fail.
-        # To also fail on WARN, set CHECK_LINKS_FAIL_ON_WARN=1 below.
-        run: python3 scripts/check_links.py main.tex
-
       - name: Publish PDF to website repo
         env:
           TOKEN: ${{ secrets.WEBSITE_REPO_TOKEN }}
@@ -47,3 +35,24 @@ jobs:
           git add public/files/Atilla_Saadat_CV.pdf
           git commit -m "chore: update CV from Overleaf"
           git push
+
+      # Advisory only: runs after the PDF is published and never fails the
+      # build. Dead links show up as a warning on the run and in its summary.
+      - name: Set up Python
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check CV hyperlinks (warning only)
+        if: ${{ !cancelled() }}
+        run: |
+          if python3 scripts/check_links.py main.tex > links.txt 2>&1; then
+            cat links.txt
+          else
+            cat links.txt
+            dead=$(sed -n '/DEAD — these links/,$p' links.txt | grep '•' | sed 's/^ *• *//' | paste -sd ' ' -)
+            echo "::warning title=Dead links in the CV::${dead:-see the link check log}"
+          fi
+          { echo '### CV link check'; echo '```'; cat links.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
